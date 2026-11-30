@@ -16,7 +16,7 @@ export type PythonExercise = {
   module: number;
   title: string;
   minutes: number;
-  level: "Эхлэл" | "Дадлага" | "Сорилт";
+  level: "Эхлэл" | "Дадлага" | "Сорилт" | "Төсөл";
   steps: string[];
   starter: string;
   solution: string;

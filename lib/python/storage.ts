@@ -1,5 +1,5 @@
 import { exercises, findExercise } from "./course";
-import { grade10Exercises } from "./grade-10-practice";
+import { grade10LabExercises } from "./grade-10-practice";
 import type { StudentProgress } from "./types";
 
 export const SESSION_KEY = "python-lab:student:v1";
@@ -39,7 +39,7 @@ export function restoreProgress(raw: string | null): StudentProgress {
       typeof data.grade10Active === "string"
         ? findExercise(data.grade10Active)
         : undefined;
-    if (grade10Active && grade10Exercises.includes(grade10Active))
+    if (grade10Active && grade10LabExercises.includes(grade10Active))
       clean.grade10Active = grade10Active.id;
     if (record(data.drafts)) {
       for (const [id, draft] of Object.entries(data.drafts)) {

@@ -39,8 +39,8 @@ import {
   modules,
 } from "@/lib/python/course";
 import {
-  grade10Exercises,
-  grade10ExerciseGroups,
+  grade10LabExercises,
+  grade10LabGroups,
   grade10Topics,
 } from "@/lib/python/grade-10-practice";
 import {
@@ -72,7 +72,7 @@ const topicGroups = modules.map((module, index) => ({
   items: exercises.filter((exercise) => exercise.module === index),
 }));
 const mainGroups = [
-  ...grade10ExerciseGroups.map((group) => ({
+  ...grade10LabGroups.map((group) => ({
     ...group,
     title: `10-р анги · ${group.title}`,
   })),
@@ -218,8 +218,8 @@ export default function PythonLab({
 }) {
   const gradeLabel = grade10Practice ? "10-р анги" : "9, 10-р анги";
   const backLabel = grade10Practice ? gradeLabel : "Хичээл сонгох";
-  const groups = grade10Practice ? grade10ExerciseGroups : mainGroups;
-  const orderedExercises = grade10Practice ? grade10Exercises : allExercises;
+  const groups = grade10Practice ? grade10LabGroups : mainGroups;
+  const orderedExercises = grade10Practice ? grade10LabExercises : allExercises;
   const activeField = grade10Practice ? "grade10Active" : "active";
   const state = useSyncExternalStore(subscribe, getState, getServerState);
   const hash = useSyncExternalStore(subscribeHash, getHash, serverHash);
@@ -239,7 +239,7 @@ export default function PythonLab({
       : undefined) ??
     orderedExercises.find(({ id }) => id === progress[activeField]) ??
     orderedExercises[0];
-  const isGrade10Exercise = grade10Exercises.includes(exercise);
+  const isGrade10Exercise = grade10LabExercises.includes(exercise);
   const topics = isGrade10Exercise ? grade10Topics : modules;
   const topic = topics[exercise.module];
   const { id: selectedId, starter } = exercise;

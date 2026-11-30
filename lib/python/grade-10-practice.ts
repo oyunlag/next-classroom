@@ -882,3 +882,121 @@ export const grade10ExerciseGroups = [
 export const grade10Exercises = grade10ExerciseGroups.flatMap(
   ({ items }) => items,
 );
+
+const canteenMenu = `menu = {
+    1: ("Бууз", 2000),
+    2: ("Хуушуур", 2500),
+    3: ("Цай", 1000),
+    4: ("Талх", 1500),
+    5: ("Компот", 1200),
+}
+`;
+
+const canteenMenuOutput = `1. Бууз — 2000₮
+2. Хуушуур — 2500₮
+3. Цай — 1000₮
+4. Талх — 1500₮
+5. Компот — 1200₮
+0. Захиалга дуусгах`;
+
+const canteenSample = {
+  label: "Олон бүтээгдэхүүнтэй захиалга",
+  inputs: ["1", "2", "3", "1", "0"],
+  expected: `${canteenMenuOutput}\nБаримт\nБууз x2 — 4000₮\nЦай x1 — 1000₮\nНийт: 5000₮`,
+};
+
+export const canteenCashier: PythonExercise = {
+  id: "g10-canteen-cashier",
+  title: "Цайны газрын касс",
+  module: records,
+  level: "Төсөл",
+  minutes: 90,
+  steps: [
+    "Сургуулийн цайны газрын цэсийг бэлэн толь бичгээс жишээний хэлбэрээр нэг удаа хэвлэ. Дугаар, нэр, ширхэгийн үнийг төгрөгөөр харуулаад хамгийн сүүлд «0. Захиалга дуусгах» гэж бич.",
+    "while давталтаар бүтээгдэхүүний дугаарыг нэг мөрөөс унш. 0 бол захиалгыг дуусга. Дугаар нь 1-ээс 5 хүртэлх бүхэл тоо биш бол «Буруу дугаар» гэж хэвлээд дараагийн дугаарыг унш.",
+    "Зөв дугаарын дараах нэг мөрөөс ширхэгийн тоог унш. Эерэг бүхэл тоо биш бол «Буруу тоо ширхэг» гэж хэвлээд тухайн сонголтыг алгас. Ижил бүтээгдэхүүнийг дахин сонговол ширхэгийг нэмж нэгтгэ.",
+    "«Баримт» гэсэн гарчгийн дараа бүтээгдэхүүн бүрийн нэр, ширхэг, дүнг анх зөв сонгосон дарааллаар жишээний хэлбэрээр хэвлэ. Төгсгөлд нийт төлбөрийг хэвлэ. Хоосон захиалгын нийт төлбөр 0₮ байна.",
+    "Нэмэлт сорилт. Үндсэн хувилбараа шалгуулсны дараа .py файлаа татаж аваад төлсөн мөнгөнөөс хариулт боддог хувилбар хийж үз.",
+  ],
+  starter: `${canteenMenu}
+# Цэсээ хэвлэ.
+
+# Зөв захиалгуудын ширхэгийг нэгтгэ.
+
+# Баримт болон нийт төлбөрийг хэвлэ.
+`,
+  solution: `${canteenMenu}
+def read_number():
+    try:
+        return int(input())
+    except ValueError:
+        return None
+
+for number, (name, price) in menu.items():
+    print(f"{number}. {name} — {price}₮")
+print("0. Захиалга дуусгах")
+
+order = {}
+while True:
+    number = read_number()
+    if number == 0:
+        break
+    if number not in menu:
+        print("Буруу дугаар")
+        continue
+
+    quantity = read_number()
+    if quantity is None or quantity <= 0:
+        print("Буруу тоо ширхэг")
+        continue
+    order[number] = order.get(number, 0) + quantity
+
+print("Баримт")
+total = 0
+for number, quantity in order.items():
+    name, price = menu[number]
+    subtotal = price * quantity
+    print(f"{name} x{quantity} — {subtotal}₮")
+    total += subtotal
+print(f"Нийт: {total}₮")
+`,
+  inputs: canteenSample.inputs,
+  exampleInput: canteenSample.inputs.join("\n"),
+  expected: canteenSample.expected,
+  hints: [
+    "menu.items()-аар дугаар, (нэр, үнэ) хосуудыг ав. Эхлээд нэг бүтээгдэхүүн захиалаад баримтаа шалга.",
+    "Бүтээгдэхүүний дугаар 0 бол break ашигла. Буруу дугаар эсвэл ширхэгийг continue-оор алгас. int(input()) хөрвүүлэлтийн ValueError-ийг try / except-ээр зохицуул.",
+    "Захиалгыг тусдаа толь бичигт хадгал. order.get(number, 0) дээр шинэ ширхэгийг нэмэхэд тухайн бүтээгдэхүүний нийт ширхэг гарна.",
+  ],
+  requirements: [node("While", "while давталт ашигласан")],
+  tests: [
+    canteenSample,
+    {
+      label: "Давтан сонгосон бүтээгдэхүүн",
+      inputs: ["5", "2", "2", "1", "5", "1", "0"],
+      expected: `${canteenMenuOutput}\nБаримт\nКомпот x3 — 3600₮\nХуушуур x1 — 2500₮\nНийт: 6100₮`,
+    },
+    {
+      label: "Буруу дугаар болон тоо ширхэгийн дараа зөв захиалга",
+      inputs: ["9", "1", "0", "2", "-1", "4", "2", "0"],
+      expected: `${canteenMenuOutput}\nБуруу дугаар\nБуруу тоо ширхэг\nБуруу тоо ширхэг\nБаримт\nТалх x2 — 3000₮\nНийт: 3000₮`,
+    },
+    {
+      label: "Бүхэл тоо биш оролт",
+      inputs: ["цай", "1", "хоёр", "0"],
+      expected: `${canteenMenuOutput}\nБуруу дугаар\nБуруу тоо ширхэг\nБаримт\nНийт: 0₮`,
+    },
+    {
+      label: "Хоосон захиалга",
+      inputs: ["0"],
+      expected: `${canteenMenuOutput}\nБаримт\nНийт: 0₮`,
+    },
+  ],
+};
+
+export const grade10LabGroups = [
+  ...grade10ExerciseGroups,
+  { title: "Төсөл", color: "amber", fresh: false, items: [canteenCashier] },
+];
+
+export const grade10LabExercises = grade10LabGroups.flatMap(({ items }) => items);

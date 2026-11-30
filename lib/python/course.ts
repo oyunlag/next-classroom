@@ -1,4 +1,4 @@
-import { grade10Exercises } from "./grade-10-practice";
+import { grade10LabExercises } from "./grade-10-practice";
 import type {
   CourseModule,
   PythonExercise,
@@ -911,7 +911,7 @@ export const exercises: PythonExercise[] = [
   },
 ];
 
-export const allExercises = [...exercises, ...grade10Exercises];
+export const allExercises = [...exercises, ...grade10LabExercises];
 
 // Keep old bookmarks and allow existing drafts to be restored under their original key.
 export function findExercise(id: string) {
