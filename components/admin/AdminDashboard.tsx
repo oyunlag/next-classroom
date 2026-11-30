@@ -96,6 +96,21 @@ export default function AdminDashboard({
     [addingStudent, setAddingStudent] = useState(false),
     [navigationOpen, setNavigationOpen] = useState(false);
   const requestVersion = useRef(0);
+  const sectionTabsRef = useRef<HTMLElement>(null);
+  const restoreSectionFocus = useRef(false);
+  function selectSection(nextSection: typeof section) {
+    if (nextSection === section) return;
+    restoreSectionFocus.current =
+      sectionTabsRef.current?.contains(document.activeElement) ?? false;
+    setSection(nextSection);
+  }
+  useEffect(() => {
+    if (!restoreSectionFocus.current) return;
+    restoreSectionFocus.current = false;
+    sectionTabsRef.current
+      ?.querySelector<HTMLButtonElement>('button[aria-pressed="true"]')
+      ?.focus({ preventScroll: true });
+  }, [section]);
   const load = useCallback(() => {
     const version = ++requestVersion.current;
     return adminRequest<Roster>("/api/admin")
@@ -128,6 +143,7 @@ export default function AdminDashboard({
   }, [load]);
   const students = data?.students || [],
     groups = data?.groups || [];
+  const showingClassroom = view === "students" && section === "classroom";
   const showingRoster = view === "students" && section === "roster";
   const { filtered, counts } = rosterView(students, {
     group,
@@ -231,6 +247,37 @@ export default function AdminDashboard({
       onSignOut={signOut}
     />
   );
+  const sectionTabs = view === "students" && (
+    <nav
+      ref={sectionTabsRef}
+      className="admin-section-switch"
+      aria-label="Сурагчдын хяналт"
+    >
+      <button
+        type="button"
+        aria-pressed={section === "classroom"}
+        onClick={() => selectSection("classroom")}
+      >
+        <CalendarDays size={17} aria-hidden="true" /> Хичээлийн хяналт
+      </button>
+      <button
+        type="button"
+        aria-pressed={section === "roster"}
+        onClick={() => selectSection("roster")}
+      >
+        <Users size={17} aria-hidden="true" /> Сурагчдын бүртгэл
+      </button>
+      {schoolDirectoryAccess && (
+        <button
+          type="button"
+          aria-pressed={section === "directory"}
+          onClick={() => selectSection("directory")}
+        >
+          <Building2 size={17} aria-hidden="true" /> Сургуулийн бүртгэл
+        </button>
+      )}
+    </nav>
+  );
   return (
     <div className="admin-shell">
       <header className="admin-mobile-header">
@@ -254,92 +301,68 @@ export default function AdminDashboard({
         <main
           id="main-content"
           className={
-            showingRoster ? "admin-main admin-main--roster" : "admin-main"
+            showingClassroom
+              ? "admin-main admin-main--classroom"
+              : showingRoster
+                ? "admin-main admin-main--roster"
+                : "admin-main"
           }
         >
-          <div className="admin-title-row">
-            <div>
-              {!showingRoster && (
-                <p className="admin-breadcrumb">
-                  Багшийн орчин <ChevronRight size={13} />{" "}
-                  {view === "teachers"
-                    ? "Миний бүртгэл"
-                    : section === "directory"
-                      ? "Сургуулийн бүртгэл"
-                      : group === "all"
-                        ? "Сурагчдын ахиц"
-                        : groups.find((g) => g.id === group)?.name || "Анги"}
-                </p>
-              )}
-              <h1>
-                {view === "teachers"
-                  ? "Багшийн мэдээлэл"
-                  : section === "directory"
-                    ? "Сургуулийн бүртгэл"
-                    : groupName}
-              </h1>
-              {!showingRoster && (
-                <p className="admin-scope-note">
-                  {view === "teachers"
-                    ? identity.email
-                    : section === "directory"
-                      ? "Сургуулийн хэмжээнд КодЛабын бүртгэлийг харах."
-                      : "Анги, хичээлээр сурагчдын оролцоо, ахиц, дэмжлэгийг хянана."}
-                </p>
-              )}
-            </div>
-            {showingRoster && (
-              <div className="admin-title-actions">
-                <Button
-                  variant="outline"
-                  className="admin-assign-button"
-                  aria-label="Сурагч хуваарилах"
-                  title="Сурагч хуваарилах"
-                  onClick={() => setAddStudents(true)}
-                >
-                  <ListPlus size={16} />
-                  <span>Хуваарилах</span>
-                </Button>
-                <Button
-                  aria-label="Сурагч нэмэх"
-                  disabled={!data}
-                  onClick={() => setAddingStudent(true)}
-                >
-                  <UserRoundPlus size={16} />
-                  <span className="admin-add-label">Сурагч нэмэх</span>
-                  <span className="admin-add-short" aria-hidden="true">
-                    Нэмэх
-                  </span>
-                </Button>
+          {!showingClassroom && (
+            <>
+              <div className="admin-title-row">
+                <div>
+                  {!showingRoster && (
+                    <p className="admin-breadcrumb">
+                      Багшийн орчин <ChevronRight size={13} />{" "}
+                      {view === "teachers"
+                        ? "Миний бүртгэл"
+                        : "Сургуулийн бүртгэл"}
+                    </p>
+                  )}
+                  <h1>
+                    {view === "teachers"
+                      ? "Багшийн мэдээлэл"
+                      : section === "directory"
+                        ? "Сургуулийн бүртгэл"
+                        : groupName}
+                  </h1>
+                  {!showingRoster && (
+                    <p className="admin-scope-note">
+                      {view === "teachers"
+                        ? identity.email
+                        : "Сургуулийн хэмжээнд КодЛабын бүртгэлийг харах."}
+                    </p>
+                  )}
+                </div>
+                {showingRoster && (
+                  <div className="admin-title-actions">
+                    <Button
+                      variant="outline"
+                      className="admin-assign-button"
+                      aria-label="Сурагч хуваарилах"
+                      title="Сурагч хуваарилах"
+                      onClick={() => setAddStudents(true)}
+                    >
+                      <ListPlus size={16} />
+                      <span>Хуваарилах</span>
+                    </Button>
+                    <Button
+                      aria-label="Сурагч нэмэх"
+                      disabled={!data}
+                      onClick={() => setAddingStudent(true)}
+                    >
+                      <UserRoundPlus size={16} />
+                      <span className="admin-add-label">Сурагч нэмэх</span>
+                      <span className="admin-add-short" aria-hidden="true">
+                        Нэмэх
+                      </span>
+                    </Button>
+                  </div>
+                )}
               </div>
-            )}
-          </div>
-          {view === "students" && (
-            <nav className="admin-section-switch" aria-label="Сурагчдын хяналт">
-              <button
-                type="button"
-                aria-pressed={section === "classroom"}
-                onClick={() => setSection("classroom")}
-              >
-                <CalendarDays size={17} /> Хичээлийн хяналт
-              </button>
-              <button
-                type="button"
-                aria-pressed={section === "roster"}
-                onClick={() => setSection("roster")}
-              >
-                <Users size={17} /> Сурагчдын бүртгэл
-              </button>
-              {schoolDirectoryAccess && (
-                <button
-                  type="button"
-                  aria-pressed={section === "directory"}
-                  onClick={() => setSection("directory")}
-                >
-                  <Building2 size={17} /> Сургуулийн бүртгэл
-                </button>
-              )}
-            </nav>
+              {sectionTabs}
+            </>
           )}
           {view === "teachers" ? (
             <TeachersPanel
@@ -365,6 +388,7 @@ export default function AdminDashboard({
                 onGroup={selectGroup}
                 onOpen={openStudent}
                 loading={refreshing}
+                tabs={sectionTabs}
               />
             </>
           ) : (

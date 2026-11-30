@@ -9,6 +9,10 @@ import {
   POST as rosterPOST,
 } from "../../app/api/admin/route";
 import { GET as detailGET } from "../../app/api/admin/student/route";
+import {
+  GET as credentialsGET,
+  DELETE as credentialsDELETE,
+} from "../../app/api/admin/student/credentials/route";
 import { POST as loginPOST } from "../../app/api/admin/session/route";
 
 test("admin summaries deduplicate completion, reject invented IDs, and exclude assisted work", () => {
@@ -82,6 +86,34 @@ test("password hashing has unique salts, constant-sized derived keys, and reject
   assert.equal(await isAdmin("forged"), false);
 });
 test("all admin data endpoints reject unauthenticated requests and cross-origin writes", async () => {
+  const credentialsUrl = "https://example.test/api/admin/student/credentials";
+  assert.equal(
+    (await credentialsGET(new Request(`${credentialsUrl}?studentId=001`)))
+      .status,
+    401,
+  );
+  assert.equal(
+    (
+      await credentialsDELETE(
+        new Request(credentialsUrl, {
+          method: "DELETE",
+          headers: { Origin: "https://example.test" },
+        }),
+      )
+    ).status,
+    401,
+  );
+  assert.equal(
+    (
+      await credentialsDELETE(
+        new Request(credentialsUrl, {
+          method: "DELETE",
+          headers: { Origin: "https://other.test" },
+        }),
+      )
+    ).status,
+    403,
+  );
   assert.equal(
     (await rosterGET(new Request("https://example.test/api/admin"))).status,
     401,

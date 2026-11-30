@@ -1,23 +1,37 @@
 "use client";
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useId, useRef, type ReactNode } from "react";
 import { X } from "lucide-react";
 export default function AdminDialog({
   title,
   onClose,
   children,
   wide = false,
+  dismissible = true,
+  describedBy,
 }: {
   title: string;
   onClose: () => void;
   children: ReactNode;
   wide?: boolean;
+  dismissible?: boolean;
+  describedBy?: string;
 }) {
+  const titleId = useId();
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
-    const element = dialog.current!;
+    const element = dialog.current;
+    if (!element) return;
+    const previousFocus = document.activeElement;
     element.showModal();
-    element.querySelector<HTMLElement>("input, textarea")?.focus();
-    return () => element.close();
+    const initialFocus =
+      element.querySelector<HTMLElement>("[data-dialog-initial-focus]") ??
+      element.querySelector<HTMLElement>("input, textarea");
+    initialFocus?.focus();
+    return () => {
+      element.close();
+      if (previousFocus instanceof HTMLElement && previousFocus.isConnected)
+        previousFocus.focus({ preventScroll: true });
+    };
   }, []);
   return (
     <dialog
@@ -25,18 +39,20 @@ export default function AdminDialog({
       className={`admin-dialog ${wide ? "admin-dialog-wide" : ""}`}
       onCancel={(event) => {
         event.preventDefault();
-        onClose();
+        if (dismissible) onClose();
       }}
-      aria-labelledby="admin-dialog-title"
+      aria-labelledby={titleId}
+      aria-describedby={describedBy}
     >
       <header>
         <div>
-          <h2 id="admin-dialog-title">{title}</h2>
+          <h2 id={titleId}>{title}</h2>
         </div>
         <button
           type="button"
           className="admin-icon"
           onClick={onClose}
+          disabled={!dismissible}
           aria-label="Цонх хаах"
         >
           <X size={20} />

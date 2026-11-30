@@ -1,12 +1,15 @@
 "use client";
+import AdminDialog from "./AdminDialog";
 import AdminSelect from "./AdminSelect";
 import { Input } from "@/components/ui/input";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import {
-  CalendarDays,
-  ChevronRight,
+  CircleHelp,
+  Code2,
   Download,
+  Hash,
+  KeyRound,
   LifeBuoy,
   RefreshCw,
   Search,
@@ -22,6 +25,7 @@ import {
 } from "@/lib/student/classroom";
 import { type Course } from "@/lib/student/identity";
 import { adminRequest, courseLabels, courseOptions, downloadCsv } from "./api";
+import StudentCredentials from "./StudentCredentials";
 import StudentSupportDialog from "./StudentSupportDialog";
 
 const attendanceLabels: Record<Attendance, string> = {
@@ -31,14 +35,24 @@ const attendanceLabels: Record<Attendance, string> = {
   unrecorded: "Бүртгэлгүй",
 };
 const filters = [
-  ["all", "Бүх сурагч"],
+  ["all", "Бүгд"],
+  ["participated", attendanceLabels.participated],
+  ["entered", attendanceLabels.entered],
+  ["saved", attendanceLabels.saved],
+  ["unrecorded", attendanceLabels.unrecorded],
   ["support", "Дэмжлэг шаардлагатай"],
-  ["participated", "Оролцсон"],
-  ["entered", "Зөвхөн нэвтэрсэн"],
-  ["saved", "Зөвхөн ажил хадгалсан"],
-  ["unrecorded", "Бүртгэлгүй"],
 ] as const;
 type ScopeFilter = (typeof filters)[number][0];
+type MonitorDialog =
+  | { kind: "target" }
+  | { kind: "attendance" }
+  | { kind: "support"; studentId: string }
+  | { kind: "reset"; studentId: string; studentName: string };
+type MonitorStudent = ClassroomOverview["students"][number] & {
+  completed: number;
+  state: Attendance;
+  missing: number;
+};
 
 const timeFormat = new Intl.DateTimeFormat("mn-MN", {
   timeZone: schoolTimeZone,
@@ -49,64 +63,61 @@ const timeFormat = new Intl.DateTimeFormat("mn-MN", {
 const time = (value: string | undefined) =>
   value ? timeFormat.format(new Date(value)) : "—";
 
-function TargetForm({
+function TargetDialog({
   groupId,
   course,
   target,
   max,
   onSaved,
+  onClose,
 }: {
   groupId: string;
   course: Course;
   target: number;
   max: number;
   onSaved: () => void;
+  onClose: () => void;
 }) {
   const [count, setCount] = useState(String(target || ""));
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   return (
-    <form
-      className="admin-pace"
-      onSubmit={async (event) => {
-        event.preventDefault();
-        setBusy(true);
-        setError("");
-        try {
-          await adminRequest("/api/admin/classroom", {
-            method: "POST",
-            body: JSON.stringify({
-              action: "target",
-              groupId,
-              course,
-              completed: Number(count),
-            }),
-          });
-          onSaved();
-        } catch (error) {
-          setError(
-            error instanceof Error
-              ? error.message
-              : "Зорилтыг хадгалж чадсангүй.",
-          );
-        } finally {
-          setBusy(false);
-        }
-      }}
+    <AdminDialog
+      title="Ангийн ахицын зорилт"
+      onClose={onClose}
+      dismissible={!busy}
     >
-      <div className="admin-pace-summary">
-        <Target size={20} aria-hidden="true" />
-        <div>
-          <h3>Ангийн ахицын зорилт</h3>
-          <p>
-            Зорилтод хүрээгүй сурагчдыг одоогийн бие даан бодсон дасгалын
-            тоогоор харуулна.
-          </p>
-        </div>
-      </div>
-      <div className="admin-pace-fields">
-        <label>
-          Хүлээгдэж буй дасгалын тоо
+      <form
+        className="admin-form admin-classroom-target-form"
+        onSubmit={async (event) => {
+          event.preventDefault();
+          if (busy || Number(count) === target) return;
+          setBusy(true);
+          setError("");
+          try {
+            await adminRequest("/api/admin/classroom", {
+              method: "POST",
+              body: JSON.stringify({
+                action: "target",
+                groupId,
+                course,
+                completed: Number(count),
+              }),
+            });
+            onSaved();
+          } catch (error) {
+            setError(
+              error instanceof Error
+                ? error.message
+                : "Зорилтыг хадгалж чадсангүй.",
+            );
+          } finally {
+            setBusy(false);
+          }
+        }}
+      >
+        <label className="admin-form-field">
+          Бодох дасгалын тоо
           <input
             type="number"
             min={0}
@@ -115,21 +126,143 @@ function TargetForm({
             value={count}
             onChange={(event) => setCount(event.target.value)}
             placeholder="Зорилтгүй"
+            disabled={busy}
           />
         </label>
+        {error && (
+          <p className="admin-error" role="alert">
+            {error}
+          </p>
+        )}
+        <div className="admin-form-actions">
+          <button
+            type="button"
+            className="admin-secondary"
+            onClick={onClose}
+            disabled={busy}
+          >
+            Цуцлах
+          </button>
+          <button
+            type="submit"
+            className="admin-primary"
+            disabled={busy || Number(count) === target}
+          >
+            {busy ? "Хадгалж байна…" : "Хадгалах"}
+          </button>
+        </div>
+      </form>
+    </AdminDialog>
+  );
+}
+
+function ClassroomStudentRow({
+  row,
+  exerciseCount,
+  showGap,
+  onOpen,
+  onDialog,
+}: {
+  row: MonitorStudent;
+  exerciseCount: number;
+  showGap: boolean;
+  onOpen: () => void;
+  onDialog: (dialog: MonitorDialog) => void;
+}) {
+  const name = row.name || row.id;
+  const { enteredAt, work } = row.activity;
+  const attendanceDetail = [
+    enteredAt && `Нэвтэрсэн ${time(enteredAt)}`,
+    work && `Хадгалсан ${time(work.savedAt)}`,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  const progressDetail = [
+    row.missing > 0 && `Зорилтод ${row.missing} дасгал дутуу`,
+    work &&
+      work.completed !== row.completed &&
+      `Тухайн өдөр ${work.completed} бодсон`,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
+  return (
+    <tr>
+      <th scope="row" className="admin-classroom-student">
         <button
-          className="admin-secondary"
-          disabled={busy || Number(count) === target}
+          type="button"
+          className="admin-classroom-student-name"
+          onClick={onOpen}
+          disabled={!row.canViewWork}
         >
-          {busy ? "Хадгалж байна…" : "Хадгалах"}
+          <strong>{name}</strong>
+          {row.name && <small>{row.id}</small>}
         </button>
-      </div>
-      {error && (
-        <p className="admin-error" role="alert">
-          {error}
-        </p>
-      )}
-    </form>
+      </th>
+      <td
+        className="admin-classroom-attendance"
+        title={attendanceDetail || undefined}
+      >
+        <span className="admin-attendance" data-state={row.state}>
+          {attendanceLabels[row.state]}
+        </span>
+        {attendanceDetail && (
+          <span className="admin-sr-only"> · {attendanceDetail}</span>
+        )}
+      </td>
+      <td
+        className="admin-classroom-progress"
+        title={progressDetail || undefined}
+      >
+        <strong>{row.canViewWork ? row.completed : "—"}</strong>
+        <small> / {exerciseCount}</small>
+        {row.canViewWork && exerciseCount > 0 && (
+          <div className="admin-classroom-progress-track" aria-hidden="true">
+            <span
+              style={{
+                width: `${Math.min(1, row.completed / exerciseCount) * 100}%`,
+              }}
+            />
+          </div>
+        )}
+        {showGap && row.missing > 0 && (
+          <small className="admin-classroom-gap">{row.missing} дутуу</small>
+        )}
+        {progressDetail && (
+          <span className="admin-sr-only"> · {progressDetail}</span>
+        )}
+      </td>
+      <td className="admin-classroom-support">
+        <button
+          type="button"
+          className="admin-icon admin-classroom-row-action"
+          aria-label={`Дэмжлэг · ${name}`}
+          title="Дэмжлэг"
+          onClick={() => onDialog({ kind: "support", studentId: row.id })}
+          disabled={!row.canViewWork}
+        >
+          <LifeBuoy size={16} aria-hidden="true" />
+        </button>
+      </td>
+      <td className="admin-classroom-password">
+        <button
+          type="button"
+          className="admin-secondary admin-classroom-row-action admin-classroom-reset"
+          aria-label={`Нууц үг дахин тохируулах · ${name}`}
+          title="Нууц үг дахин тохируулах"
+          onClick={() =>
+            onDialog({
+              kind: "reset",
+              studentId: row.id,
+              studentName: row.name,
+            })
+          }
+          disabled={!row.canViewWork}
+        >
+          <KeyRound size={16} aria-hidden="true" />
+        </button>
+      </td>
+    </tr>
   );
 }
 
@@ -139,12 +272,14 @@ export default function ClassroomMonitor({
   onGroup,
   onOpen,
   loading,
+  tabs,
 }: {
   groups: Group[];
   group: string;
   onGroup: (id: string) => void;
   onOpen: (id: string, course: Course) => void;
   loading: boolean;
+  tabs: ReactNode;
 }) {
   const groupId = groups.some((item) => item.id === group)
     ? group
@@ -154,7 +289,8 @@ export default function ClassroomMonitor({
   const [selectedFilter, setFilter] = useState<ScopeFilter>("all");
   const [query, setQuery] = useState("");
   const [revision, setRevision] = useState(0);
-  const [supportId, setSupportId] = useState("");
+  const [dialog, setDialog] = useState<MonitorDialog | null>(null);
+  const closeDialog = () => setDialog(null);
   const [resource, setResource] = useState<{
     key: string;
     data?: ClassroomOverview;
@@ -206,7 +342,7 @@ export default function ClassroomMonitor({
   const target = data?.target ?? 0;
   const filter =
     selectedFilter === "support" && !target ? "all" : selectedFilter;
-  const rows = (data?.students ?? []).map((student) => {
+  const rows: MonitorStudent[] = (data?.students ?? []).map((student) => {
     const completed = student.summary?.completed ?? 0;
     return {
       ...student,
@@ -216,6 +352,7 @@ export default function ClassroomMonitor({
     };
   });
   const counts = {
+    all: rows.length,
     participated: 0,
     entered: 0,
     saved: 0,
@@ -237,7 +374,10 @@ export default function ClassroomMonitor({
         .includes(search),
   );
   if (filter === "support") visible.sort((a, b) => b.missing - a.missing);
-  const supportStudent = rows.find((row) => row.id === supportId);
+  const supportStudent =
+    dialog?.kind === "support"
+      ? rows.find((row) => row.id === dialog.studentId)
+      : undefined;
   function exportReport() {
     downloadCsv(
       [
@@ -275,273 +415,253 @@ export default function ClassroomMonitor({
   }
 
   return (
-    <section
-      className="admin-monitor"
-      aria-labelledby="classroom-monitor-heading"
-    >
-      <div className="admin-monitor-heading">
-        <div>
-          <div className="admin-monitor-kicker">
-            <CalendarDays size={17} aria-hidden="true" /> Хичээлийн бүртгэл
-          </div>
-          <h2 id="classroom-monitor-heading">Оролцоо ба ахиц</h2>
-          <p>
-            Тухайн өдөр хичээлд нэвтэрч, ажилдаа өөрчлөлт хадгалсан сурагчийг
-            оролцсонд тооцно.
-          </p>
-        </div>
-        <div className="admin-monitor-actions">
+    <>
+      <header className="admin-title-row admin-classroom-title">
+        <h1>Миний сурагчид</h1>
+        <div className="admin-classroom-report-actions">
           <button
             type="button"
             className="admin-secondary"
             disabled={!scope}
             onClick={refresh}
             aria-label="Хичээлийн бүртгэл шинэчлэх"
+            title="Шинэчлэх"
           >
-            <RefreshCw size={16} />
+            <RefreshCw size={16} aria-hidden="true" />
           </button>
           <button
             type="button"
             className="admin-secondary"
             disabled={!visible.length}
             onClick={exportReport}
+            aria-label="CSV татах"
+            title="CSV татах"
           >
-            <Download size={16} /> CSV татах
+            <Download size={16} aria-hidden="true" /> <span>CSV татах</span>
           </button>
         </div>
-      </div>
-      {!groupId ? (
-        <p className="admin-monitor-empty" role="status">
-          {loading
-            ? "Ангиудыг ачаалж байна…"
-            : "Хянах анги алга. Ангийн цэснээс анги нэмнэ үү."}
-        </p>
-      ) : (
-        <>
-          <div className="admin-monitor-controls">
-            <label>
-              Анги
-              <AdminSelect
-                label="Анги"
-                value={groupId}
-                options={groups.map(({ id, name }) => ({
-                  value: id,
-                  label: name,
-                }))}
-                onValueChange={(value) => {
-                  onGroup(value);
-                  setFilter("all");
-                }}
-              />
-            </label>
-            <label>
-              Хичээл
-              <AdminSelect
-                label="Хичээл"
-                value={course}
-                options={courseOptions}
-                onValueChange={(value) => {
-                  setCourse(value);
-                  setFilter("all");
-                }}
-              />
-            </label>
-            <label>
-              Огноо
-              <input
-                type="date"
-                value={day}
-                max={schoolDay(new Date())}
-                onChange={(event) => setDay(event.target.value)}
-              />
-            </label>
-          </div>
-          {result?.error && (
-            <p className="admin-monitor-error" role="alert">
-              {result.error}
-            </p>
-          )}
-          {!result && (
-            <p className="admin-monitor-empty" role="status">
-              {day ? "Хичээлийн бүртгэл ачаалж байна…" : "Огноогоо сонгоно уу."}
-            </p>
-          )}
-          {data && (
-            <>
-              <div className="admin-monitor-stats">
-                <button
-                  aria-pressed={filter === "all"}
-                  onClick={() => setFilter("all")}
-                >
-                  <span>Нийт сурагч</span>
-                  <strong>{rows.length}</strong>
-                </button>
-                <button
-                  aria-pressed={filter === "participated"}
-                  onClick={() => setFilter("participated")}
-                >
-                  <span>Оролцсон</span>
-                  <strong>
-                    {counts.participated}
-                    <small> / {rows.length}</small>
-                  </strong>
-                </button>
-                <button
-                  aria-pressed={filter === "entered"}
-                  onClick={() => setFilter("entered")}
-                >
-                  <span>Зөвхөн нэвтэрсэн</span>
-                  <strong>{counts.entered}</strong>
-                </button>
-                <button
-                  aria-pressed={filter === "support"}
-                  onClick={() => setFilter("support")}
-                  disabled={!target}
-                >
-                  <span>Дэмжлэг шаардлагатай</span>
-                  <strong>{target ? counts.support : "—"}</strong>
-                </button>
-              </div>
-              <TargetForm
-                key={`${groupId}:${course}:${target}`}
-                groupId={groupId}
-                course={course}
-                target={target}
-                max={data.exerciseCount}
-                onSaved={refresh}
-              />
-              <div className="admin-monitor-table-tools">
-                <label className="admin-search">
-                  <Search size={17} aria-hidden="true" />
-                  <span className="admin-sr-only">Нэр, ID-аар хайх</span>
-                  <Input
-                    className="admin-search-input"
-                    type="search"
-                    placeholder="Нэр, ID-аар хайх"
-                    value={query}
-                    onChange={(event) => setQuery(event.target.value)}
-                  />
-                </label>
+      </header>
+      {tabs}
+      <section
+        className="admin-classroom-monitor"
+        aria-label="Анги, хичээлийн оролцоо ба ахиц"
+      >
+        {groupId ? (
+          <>
+            <div className="admin-classroom-toolbar">
+              <div className="admin-classroom-scope">
                 <AdminSelect
-                  className="admin-monitor-status"
-                  label="Оролцоо, ахицаар шүүх"
-                  value={filter}
-                  options={filters.map(([value, label]) => ({
-                    value,
-                    label,
-                    disabled: value === "support" && !target,
+                  label="Анги"
+                  value={groupId}
+                  icon={<Hash size={16} />}
+                  options={groups.map(({ id, name }) => ({
+                    value: id,
+                    label: name,
                   }))}
-                  onValueChange={setFilter}
+                  onValueChange={(value) => {
+                    onGroup(value);
+                    setFilter("all");
+                  }}
                 />
+                <AdminSelect
+                  label="Хичээл"
+                  value={course}
+                  icon={<Code2 size={16} />}
+                  options={courseOptions}
+                  onValueChange={(value) => {
+                    setCourse(value);
+                    setFilter("all");
+                  }}
+                />
+                <input
+                  className="admin-date-input"
+                  type="date"
+                  aria-label="Огноо"
+                  value={day}
+                  max={schoolDay(new Date())}
+                  onChange={(event) => setDay(event.target.value)}
+                />
+                {data && (
+                  <button
+                    type="button"
+                    className="admin-secondary admin-classroom-target"
+                    aria-label={
+                      target
+                        ? `Ангийн зорилт · ${target} дасгал`
+                        : "Ангийн зорилт тохируулах"
+                    }
+                    onClick={() => setDialog({ kind: "target" })}
+                  >
+                    <Target size={16} aria-hidden="true" /> Зорилт{" "}
+                    <strong>{target ? `${target} дасгал` : "—"}</strong>
+                  </button>
+                )}
               </div>
-              {visible.length ? (
-                <div className="admin-monitor-table-wrap">
-                  <table className="admin-monitor-table">
+              {data && (
+                <div
+                  className="admin-classroom-filters"
+                  role="group"
+                  aria-label="Оролцоо, ахицаар шүүх"
+                >
+                  {filters.map(([value, label]) => (
+                    <button
+                      key={value}
+                      type="button"
+                      data-filter={value}
+                      aria-pressed={filter === value}
+                      disabled={value === "support" && !target}
+                      onClick={() => setFilter(value)}
+                    >
+                      {label}{" "}
+                      <strong>
+                        {value === "support" && !target ? "—" : counts[value]}
+                      </strong>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+            {result?.error && (
+              <p className="admin-monitor-error" role="alert">
+                {result.error}
+              </p>
+            )}
+            {!result && (
+              <p className="admin-classroom-empty" role="status">
+                {day
+                  ? "Хичээлийн бүртгэл ачаалж байна…"
+                  : "Огноогоо сонгоно уу."}
+              </p>
+            )}
+            {data && (
+              <section
+                className="admin-classroom-roster"
+                aria-label="Сурагчдын жагсаалт"
+              >
+                <div className="admin-classroom-search">
+                  <label className="admin-search">
+                    <Search size={16} aria-hidden="true" />
+                    <span className="admin-sr-only">Нэр, ID-аар хайх</span>
+                    <Input
+                      className="admin-search-input"
+                      type="search"
+                      placeholder="Нэр эсвэл ID"
+                      value={query}
+                      onChange={(event) => setQuery(event.target.value)}
+                    />
+                  </label>
+                </div>
+                {visible.length > 0 ? (
+                  <table
+                    className="admin-classroom-table"
+                    role="table"
+                    aria-label="Сурагчдын оролцоо, ахиц"
+                  >
                     <thead>
                       <tr>
                         <th scope="col">Сурагч</th>
-                        <th scope="col">Тухайн өдрийн оролцоо</th>
-                        <th scope="col">Одоогийн ахиц</th>
                         <th scope="col">
-                          <span className="admin-sr-only">
-                            Сурагчийн үйлдлүүд
+                          <span className="admin-classroom-attendance-heading">
+                            Оролцоо
+                            <button
+                              type="button"
+                              className="admin-icon admin-classroom-attendance-help"
+                              aria-label="Оролцоог хэрхэн тооцдог вэ?"
+                              onClick={() => setDialog({ kind: "attendance" })}
+                            >
+                              <CircleHelp size={14} aria-hidden="true" />
+                            </button>
                           </span>
+                        </th>
+                        <th scope="col">Ахиц</th>
+                        <th scope="col" className="admin-classroom-support">
+                          Дэмжлэг
+                        </th>
+                        <th scope="col" className="admin-classroom-password">
+                          Нууц үг
                         </th>
                       </tr>
                     </thead>
                     <tbody>
                       {visible.map((row) => (
-                        <tr key={row.id}>
-                          <th scope="row">
-                            <button
-                              className="admin-monitor-name"
-                              onClick={() => onOpen(row.id, course)}
-                              disabled={!row.canViewWork}
-                            >
-                              <strong>{row.name || row.id}</strong>
-                              <small>{row.id}</small>
-                            </button>
-                          </th>
-                          <td>
-                            <span
-                              className="admin-attendance"
-                              data-state={row.state}
-                            >
-                              {attendanceLabels[row.state]}
-                            </span>
-                            {row.state !== "unrecorded" && (
-                              <small className="admin-monitor-times">
-                                {row.activity.enteredAt &&
-                                  `Нэвтэрсэн ${time(row.activity.enteredAt)}`}
-                                {row.activity.enteredAt &&
-                                  row.activity.work &&
-                                  " · "}
-                                {row.activity.work &&
-                                  `Хадгалсан ${time(row.activity.work.savedAt)}`}
-                              </small>
-                            )}
-                          </td>
-                          <td>
-                            <strong>{row.canViewWork ? row.completed : "—"}</strong>
-                            <small className="admin-monitor-total">
-                              {" "}
-                              / {data.exerciseCount} дасгал
-                            </small>
-                            {row.missing > 0 && (
-                              <small className="admin-monitor-gap">
-                                Зорилтод {row.missing} дутуу
-                              </small>
-                            )}
-                            {row.activity.work &&
-                              row.activity.work.completed !== row.completed && (
-                                <small className="admin-monitor-times">
-                                  Тухайн өдөр {row.activity.work.completed}{" "}
-                                  бодсон
-                                </small>
-                              )}
-                          </td>
-                          <td>
-                            <button
-                              className="admin-secondary admin-support-button"
-                              onClick={() => setSupportId(row.id)}
-                              disabled={!row.canViewWork}
-                            >
-                              <LifeBuoy size={15} /> <span>Дэмжлэг</span>
-                              <ChevronRight size={14} aria-hidden="true" />
-                            </button>
-                          </td>
-                        </tr>
+                        <ClassroomStudentRow
+                          key={row.id}
+                          row={row}
+                          exerciseCount={data.exerciseCount}
+                          showGap={filter === "support"}
+                          onOpen={() => onOpen(row.id, course)}
+                          onDialog={setDialog}
+                        />
                       ))}
                     </tbody>
                   </table>
-                </div>
-              ) : (
-                <p className="admin-monitor-empty">
-                  {rows.length
-                    ? "Шүүлтэд тохирох сурагч алга."
-                    : "Энэ ангид сурагч оноогоогүй байна."}
-                </p>
-              )}
-              <p className="admin-monitor-foot">
-                Улаанбаатарын цагаар · Бүртгэлгүй өдөр нь цахим оролцооны баримт
-                байхгүйг илэрхийлнэ.
+                ) : (
+                  <p className="admin-classroom-empty" role="status">
+                    {rows.length
+                      ? "Шүүлтэд тохирох сурагч алга."
+                      : "Энэ ангид сурагч оноогоогүй байна."}
+                  </p>
+                )}
+              </section>
+            )}
+          </>
+        ) : (
+          <p className="admin-classroom-empty" role="status">
+            {loading
+              ? "Ангиудыг ачаалж байна…"
+              : "Хянах анги алга. Ангийн цэснээс анги нэмнэ үү."}
+          </p>
+        )}
+        {dialog?.kind === "target" && groupId && data && (
+          <TargetDialog
+            groupId={groupId}
+            course={course}
+            target={target}
+            max={data.exerciseCount}
+            onClose={closeDialog}
+            onSaved={() => {
+              closeDialog();
+              refresh();
+            }}
+          />
+        )}
+        {dialog?.kind === "attendance" && (
+          <AdminDialog
+            title="Оролцоог хэрхэн тооцдог вэ?"
+            onClose={closeDialog}
+          >
+            <div className="admin-form">
+              <p>
+                Тухайн өдөр хичээлд нэвтэрч, ажлаа хадгалсан сурагчийг оролцсонд
+                тооцно.
               </p>
-            </>
-          )}
-        </>
-      )}
-      {supportStudent && (
-        <StudentSupportDialog
-          key={`${supportId}:${course}`}
-          student={supportStudent}
-          course={course}
-          onClose={() => setSupportId("")}
-          onOpenWork={() => {
-            setSupportId("");
-            onOpen(supportStudent.id, course);
-          }}
-        />
-      )}
-    </section>
+              <p className="admin-muted">
+                Өдрийг Улаанбаатарын цагаар тооцно. Бүртгэлгүй төлөв нь тухайн
+                өдрийн цахим оролцооны мэдээлэл байхгүйг илэрхийлнэ.
+              </p>
+            </div>
+          </AdminDialog>
+        )}
+        {supportStudent && (
+          <StudentSupportDialog
+            key={`${supportStudent.id}:${course}`}
+            student={supportStudent}
+            course={course}
+            onClose={closeDialog}
+            onOpenWork={() => {
+              closeDialog();
+              onOpen(supportStudent.id, course);
+            }}
+          />
+        )}
+        {dialog?.kind === "reset" && (
+          <StudentCredentials
+            key={dialog.studentId}
+            studentId={dialog.studentId}
+            dialog={{ studentName: dialog.studentName, onClose: closeDialog }}
+          />
+        )}
+      </section>
+    </>
   );
 }
